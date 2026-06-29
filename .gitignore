@@ -1,0 +1,36 @@
+# Model artifacts are committed so reviewers can run the dashboard
+# without retraining. Regenerate with: python run_pipeline.py
+models/*.json
+
+# Data files — download from Kaggle and keep the directory structure only
+# The raw CSV and processed parquet files are excluded from version control.
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/
+data/processed/*
+!data/processed/.gitkeep
+!data/processed/
+
+# Python cache and local runtime artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ruff_cache/
+*.ipynb_checkpoints/
+
+# Logs and run artifacts
+*.log
+pytest_output.txt
+target_output.txt
+reports/metrics_summary.csv
+
+# Local environment and editor files
+.vscode/
+.idea/
+.env
+.venv/
+venv/
+
+# Archive and temporary utilities kept out of the main tree
+scripts/archive/

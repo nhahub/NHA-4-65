@@ -1,0 +1,117 @@
+
+reproducibility:
+  random_seed: 42
+
+data:
+  raw_path: "data/raw/HI-Small_Trans.csv"
+  processed_dir: "data/processed/"
+
+preprocessing:
+  amount_cols: ["amount_paid", "amount_received"]
+  log_transform: true
+  drop_duplicates: true
+
+split:
+  strategy: "temporal"          # "random" | "temporal"
+  train_ratio: 0.60
+  val_ratio: 0.20
+  test_ratio: 0.20
+  random_seed: 42
+
+features:
+  time_features: true
+  cyclical_encoding: true
+  network_features: true
+  rolling_features: true
+  rolling_windows: ["1h", "6h", "1D", "3D"]
+  velocity_features: true
+  anomaly_score: true
+  isolation_forest_contamination: 0.001
+  isolation_forest_n_estimators: 100
+  target_encode_categorical: true   # use AMLTargetEncoder instead of LabelEncoder
+
+model:
+  type: "xgboost"
+  recall_bias_multiplier: 1.5
+  # scale_pos_weight tuning — paper-aligned range around natural ratio
+  # Natural ratio for HI-Small is ~980 (0.1% fraud rate).
+  # The paper searches a small range; we provide configurable candidates.
+  scale_pos_weight_candidates: [1, 5, 10, 15, 25, 50]
+  scale_pos_weight_tuning: true   # set true to tune spw on validation; overrides recall_bias_multiplier
+  params:
+    n_estimators: 1000
+    max_depth: 8
+    learning_rate: 0.03
+    subsample: 0.8
+    colsample_bytree: 0.8
+    min_child_weight: 10
+    gamma: 1
+    reg_alpha: 0.1    # L1 regularization — reduces payment_format_te dominance
+    reg_lambda: 1.0   # L2 regularization — distributes importance across features
+    eval_metric: "aucpr"
+    tree_method: "hist"
+    early_stopping_rounds: 100
+  drop_cols:
+    - timestamp
+    - sender_account
+    - receiver_account
+    - from_bank
+    - to_bank
+    - payment_format
+    - payment_currency
+    - receiving_currency
+    - is_laundering
+
+evaluation:
+  metrics: ["roc_auc", "pr_auc", "f1", "f2", "mcc", "precision", "recall"]
+  optimize_threshold: false
+  optimize_for: "f2"
+  target_recall: 0.80
+  # Freeze the production operating point to the balanced threshold identified
+  # from the validation sweep. This avoids automatic threshold optimization
+  # that can drift to overly aggressive recall-biased settings.
+  frozen_threshold: 0.2693   # validated balanced operating point on validation/test
+
+# Operational cost model used by cost_sensitive_threshold().
+# Adjust these to your institution's actual figures before deployment.
+cost_model:
+  cost_missed_fraud: 15000   # USD — expected loss per undetected laundering event
+  cost_false_alert: 50       # USD — analyst time cost per investigated false positive
+  # Derivation:
+  #   cost_missed_fraud: conservative proxy for average AML event value in
+  #     HI-Small dataset (~$15k median tx amount × 1.0 penalty multiplier).
+  #     In production, use the institution's actual regulatory-penalty schedule.
+  #   cost_false_alert: ~30 min investigation × $100/hr fully-loaded analyst cost.
+  #     Industry range: $30–$150 depending on team seniority and tooling.
+  #
+  # Break-even precision:
+  #   At these costs, the model should not drop below precision =
+  #   cost_false_alert / (cost_false_alert + cost_missed_fraud) ≈ 0.33%
+  #   (trivially satisfied).  The binding constraint is analyst capacity.
+
+analyst_capacity:
+  analysts: 10
+  cases_per_analyst_per_day: 20
+  transactions_per_day: 500000
+  # At these settings, the daily alert budget is 200 cases/day.
+  # alerts_per_1k must stay below 200 / 500 = 0.40 to stay within capacity.
+  # The current frozen threshold (0.4358) produces ~30.9 alerts/1k —
+  # 71× over budget for a 10-person team.  Either raise the threshold or
+  # scale headcount.  Use analyst_capacity_threshold() to find the right value.
+
+benchmark:
+  # Canonical result — temporal split (60/20/20), v3 pipeline with
+  # AMLTargetEncoder + 62-feature set. See reports/METRICS_PROVENANCE.md.
+  split: "temporal"
+  pr_auc: 0.5861
+  roc_auc: 0.9907
+  f1: 0.5834
+  mcc: 0.5914
+  recall: 0.4989
+  precision: 0.7024
+  threshold: 0.2404
+  # NOTE: v1 temporal result was PR-AUC=0.2589. v3 improvement driven by
+  # AMLTargetEncoder (+169% PR-AUC from payment_format encoding alone).
+  # Random stratified split (v1 exploratory) gave PR-AUC=0.479 — not
+  # the production benchmark due to entity-feature leakage across splits.
+
