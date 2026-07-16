@@ -152,7 +152,7 @@ def _get_scoring_transformers():
     _anomaly = AnomalyScorer(
         n_estimators=int(CFG.get("features", {}).get("isolation_forest_n_estimators", 100)),
         contamination=float(CFG.get("features", {}).get("isolation_forest_contamination", 0.001)),
-        random_state=get_global_seed(),
+        random_state=get_global_seed(CFG),
     ).fit(_train)
     return _eft, _nft, _anomaly
 
@@ -166,7 +166,7 @@ def _shap_values(_trainer_obj, n: int, _cache_key: str):
     Defined at module level so @st.cache_data cache hits correctly.
     """
     import shap
-    rng = np.random.default_rng(GLOBAL_SEED)
+    rng = np.random.default_rng(get_global_seed(CFG))
     idx = rng.choice(len(test), min(n, len(test)), replace=False)
     samp = test.iloc[idx].reset_index(drop=True)
     y_s  = test["is_laundering"].iloc[idx].reset_index(drop=True)
